@@ -14,6 +14,9 @@ from typing import Literal, TypedDict
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from alertes import signaler_demande
+from coffre import lire_secret
+
 
 class Commande(TypedDict):
     statut: str
@@ -372,11 +375,7 @@ def demander_au_client(question: str) -> str:
         return ""
 
 
-def lancer_agent(mode: str, cle: str) -> None:
-    message = input("Message client : ").strip()
-    if not message:
-        return
-    rechercher = chercher_commande_mcp if mode == "agent-mcp" else charger_commandes().get
+def traiter_message(cle: str, message: str, rechercher: Callable) -> None:
     reponse = executer_agent(cle, message, rechercher, demander_au_client)
     titres = {
         "brouillon": "Brouillon",
@@ -384,6 +383,28 @@ def lancer_agent(mode: str, cle: str) -> None:
         "transfert": "À transférer à un humain",
     }
     print(f"\n{titres[reponse.action]} : {reponse.texte}")
+    if reponse.action == "transfert":
+        demande = signaler_demande(reponse.texte, message)
+        if demande["employe"]:
+            print(f"Employé disponible : {demande['employe']} ({demande['courriel']})")
+            print(f"Alerte : {demande['texte']}")
+        print(f"Demande {demande['numero']} enregistrée, {demande['alerte']}.")
+
+
+def lancer_agent(mode: str, cle: str) -> None:
+    rechercher = chercher_commande_mcp if mode == "agent-mcp" else charger_commandes().get
+    print("Écris un message client, ou appuie sur Entrée pour quitter.")
+    while True:
+        try:
+            message = input("\nMessage client : ").strip()
+        except EOFError:
+            return
+        if not message:
+            return
+        try:
+            traiter_message(cle, message, rechercher)
+        except ERREURS_ATTENDUES as erreur:
+            print(expliquer_erreur(erreur))
 
 
 def lancer_consultation(mode: str, cle: str) -> None:
@@ -416,15 +437,17 @@ def main() -> None:
     cle = ""
     if mode != "local":
         variable = "OPENAI_API_KEY" if mode == "openai" else "GEMINI_API_KEY"
-        cle = os.getenv(variable, "")
+        cle = lire_secret(variable)
         if not cle:
-            sys.exit(f"Configure {variable}.")
+            sys.exit(f"{variable} manque : lance configurer.bat ou définis cette variable.")
 
     lancer = lancer_agent if mode.startswith("agent") else lancer_consultation
     try:
         lancer(mode, cle)
     except EOFError:
         sys.exit("\nAucun message reçu.")
+    except KeyboardInterrupt:
+        sys.exit("\nArrêt.")
     except ERREURS_ATTENDUES as erreur:
         sys.exit(expliquer_erreur(erreur))
 

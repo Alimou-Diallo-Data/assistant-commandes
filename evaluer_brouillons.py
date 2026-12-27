@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 import re
 import sys
 import time
@@ -9,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError
 
+from coffre import lire_secret
 from main import (
     ERREURS_ATTENDUES,
     MODELE_GEMINI,
@@ -186,7 +186,7 @@ def main() -> int:
     if options.mode == "local":
         return 0 if evaluer_local() else 1
 
-    cle = os.getenv("GEMINI_API_KEY")
+    cle = lire_secret("GEMINI_API_KEY")
     if not cle:
         sys.exit("Configure GEMINI_API_KEY.")
     selection = choisir_cas(tous, options.categorie, options.limite)

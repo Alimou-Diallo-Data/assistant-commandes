@@ -1,13 +1,19 @@
 import importlib.util
 import io
 import json
+import smtplib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs
 
+import alertes
+import coffre
+import configurer
 import evaluer_brouillons
 import main
 from evaluer_brouillons import choisir_cas, evaluer_brouillon
@@ -17,6 +23,17 @@ COMMANDES = {
     "C102": {"statut": "expédiée", "date_estimee": "2026-12-28"},
     "C103": {"statut": "livrée", "date_estimee": None},
 }
+
+DEMANDE = {
+    "numero": "D0001", "employe": "Awa", "courriel": "awa@example.com",
+    "texte": "Demande D0001", "alerte": "simulation",
+}
+
+
+
+def setUpModule():
+    # Les tests ne doivent jamais lire ni utiliser les vraies clés enregistrées.
+    unittest.enterModuleContext(patch.object(coffre, "keyring", None))
 
 
 def gemini(*parties, fin="STOP"):
@@ -88,10 +105,11 @@ class ProgrammeTest(unittest.TestCase):
         sortie = io.StringIO()
         with (
             patch("sys.argv", ["main.py", "--mode", mode]),
-            patch("builtins.input", return_value=message),
+            patch("builtins.input", side_effect=[message, ""]),
             patch.dict("os.environ", {"GEMINI_API_KEY": "test", "OPENAI_API_KEY": "test"}),
             patch.object(main, "charger_commandes", return_value=COMMANDES),
             patch.object(main, "envoyer_json", side_effect=reponses) as self.envoi,
+            patch.object(main, "signaler_demande", return_value=DEMANDE) as self.signaler,
             redirect_stdout(sortie),
         ):
             main.main()
@@ -139,7 +157,14 @@ class ProgrammeTest(unittest.TestCase):
         reponses = (gemini(appel("chercher_commande", numero="C102")), gemini({"text": "Bravo"}))
         self.assertIn("Brouillon : Bravo", self.lancer("agent", "Et ma C102 ?", *reponses))
         transfert = gemini(appel("transferer_humain", motif="Remboursement"))
-        self.assertIn("humain : Remboursement", self.lancer("agent", "Remboursez-moi", transfert))
+        self.signaler.assert_not_called()
+        sortie = self.lancer("agent", "Remboursez-moi", transfert)
+        self.assertIn("humain : Remboursement", sortie)
+        self.assertIn("Employé disponible : Awa (awa@example.com)", sortie)
+        self.signaler.assert_called_once_with("Remboursement", "Remboursez-moi")
+
+    def test_agent_continue_apres_une_erreur(self):
+        self.assertIn("Connexion impossible", self.lancer("agent", "C102 ?", TimeoutError("x")))
 
 
 class AgentTest(unittest.TestCase):
@@ -337,6 +362,171 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(lignes[0]["erreurs"], [])
         self.assertIn("429", lignes[1]["panne"])
         self.assertIn("total          1/1", sortie.getvalue())
+
+
+class AlerteTest(unittest.TestCase):
+    LUNDI_10H = datetime(2026, 12, 28, 10, 0)
+    DIMANCHE = datetime(2026, 12, 27, 10, 0)
+    TWILIO = {
+        "TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "jeton",
+        "TWILIO_NUMERO": "+15145550100",
+    }
+
+    def setUp(self):
+        dossier = Path(self.enterContext(TemporaryDirectory()))
+        self.employes = dossier / "employes.json"
+        self.enterContext(patch.object(alertes, "FICHIER_EMPLOYES", self.employes))
+        self.enterContext(patch.object(alertes, "FICHIER_DEMANDES", dossier / "demandes.jsonl"))
+        self.enterContext(patch.dict("os.environ", clear=True))
+        self.envoi = self.enterContext(patch.object(alertes, "urlopen"))
+
+    def enregistrer(self, *employes):
+        self.employes.write_text(json.dumps(employes), encoding="utf-8")
+
+    @staticmethod
+    def employe(nom, **champs):
+        base = {"nom": nom, "courriel": f"{nom}@example.com", "disponible": True}
+        return base | champs
+
+    def test_disponibilite_et_horaire(self):
+        bureau = self.employe("a", jours=["lundi"], debut="09:00", fin="17:00")
+        self.assertTrue(alertes.est_disponible(bureau, self.LUNDI_10H))
+        self.assertFalse(alertes.est_disponible(bureau, self.LUNDI_10H.replace(hour=17)))
+        self.assertFalse(alertes.est_disponible(bureau, self.DIMANCHE))
+        self.assertFalse(
+            alertes.est_disponible(self.employe("b", disponible=False), self.LUNDI_10H)
+        )
+
+    def test_repartition_et_journal(self):
+        self.enregistrer(self.employe("a"), self.employe("b"))
+        noms = [
+            alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)["employe"]
+            for _ in range(3)
+        ]
+        self.assertEqual(noms, ["a", "b", "a"])
+        numeros = [d["numero"] for d in alertes.lire_demandes()]
+        self.assertEqual(numeros, ["D0001", "D0002", "D0003"])
+        self.envoi.assert_not_called()
+
+    def test_personne_disponible(self):
+        self.enregistrer(self.employe("a", disponible=False))
+        demande = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertIsNone(demande["employe"])
+        self.assertEqual(len(alertes.lire_demandes()), 1)
+
+    def test_envoi_du_texto(self):
+        self.enregistrer(self.employe("a", telephone="+15145550101"))
+        with patch.dict("os.environ", self.TWILIO):
+            demande = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertIn("accepté", demande["alerte"])
+        corps = parse_qs(self.envoi.call_args.args[0].data.decode())
+        self.assertEqual(corps["To"], ["+15145550101"])
+        self.assertEqual(corps["Body"], ["Demande D0001 a traiter : Retour"])
+
+    def test_envoi_du_courriel(self):
+        self.enregistrer(self.employe("a", sujet_ntfy="mon-sujet"))
+        acces = {"COURRIEL_EXPEDITEUR": "moi@example.com", "COURRIEL_MOT_DE_PASSE": "ab cd"}
+        with (
+            patch.dict("os.environ", acces),
+            patch.object(alertes.smtplib, "SMTP_SSL") as serveur,
+        ):
+            smtp = serveur.return_value.__enter__.return_value
+            demande = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+            smtp.login.side_effect = smtplib.SMTPAuthenticationError(535, b"non")
+            refus = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertEqual(demande["alerte"], "courriel envoyé")
+        self.assertEqual(smtp.login.call_args.args, ("moi@example.com", "abcd"))
+        courriel = smtp.send_message.call_args.args[0]
+        self.assertEqual(courriel["To"], "a@example.com")
+        self.assertEqual(courriel["Subject"], "Demande D0001 à traiter")
+        self.assertIn("refusé", refus["alerte"])
+        self.envoi.assert_not_called()
+
+    def test_envoi_ntfy(self):
+        self.enregistrer(self.employe("a", sujet_ntfy="mon-sujet"))
+        demande = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertEqual(demande["alerte"], "notification envoyée")
+        self.assertEqual(json.loads(self.envoi.call_args.args[0].data)["topic"], "mon-sujet")
+
+    def test_echec_conserve_la_demande(self):
+        self.enregistrer(self.employe("a", telephone="+15145550101"))
+        self.envoi.side_effect = HTTPError("url", 400, "", {}, io.BytesIO(b'{"code": 21608}'))
+        with patch.dict("os.environ", self.TWILIO):
+            alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertIn("21608", alertes.lire_demandes()[0]["alerte"])
+        self.envoi.assert_called_once()
+
+    def test_exemple_jamais_contacte(self):
+        with patch.dict("os.environ", self.TWILIO):
+            demande = alertes.signaler_demande("Retour", "Bonjour", self.LUNDI_10H)
+        self.assertIn("simulation", demande["alerte"])
+        self.envoi.assert_not_called()
+
+    def test_texte_de_l_alerte(self):
+        texte = alertes.rediger_alerte("D0001", "Réclamation https://piege.test/x\n" + "é" * 200)
+        self.assertTrue(texte.isascii())
+        self.assertNotIn("piege", texte)
+        self.assertLessEqual(len(texte), alertes.LONGUEUR_TEXTO)
+
+
+class FauxCoffre(dict):
+    def get_password(self, service, nom):
+        return self.get(nom)
+
+    def set_password(self, service, nom, valeur):
+        self[nom] = valeur
+
+    def delete_password(self, service, nom):
+        del self[nom]
+
+
+class ConfigurationTest(unittest.TestCase):
+    def setUp(self):
+        fichier = Path(self.enterContext(TemporaryDirectory())) / "employes.json"
+        self.enterContext(patch.object(configurer, "FICHIER_EMPLOYES", fichier))
+        self.enterContext(patch.dict("os.environ", clear=True))
+        self.coffre = FauxCoffre()
+        self.enterContext(patch.object(coffre, "keyring", self.coffre))
+        self.sortie = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def repondre(self, *saisies, code="abcd efgh\xa0ijkl mnop"):
+        with (
+            patch("builtins.input", side_effect=[*saisies, ""]),
+            patch.object(configurer, "getpass", return_value=code),
+        ):
+            configurer.main()
+
+    def test_gestion_des_employes(self):
+        self.repondre("1", "Awa", "awa", "awa@example.com", "514 555-0101")
+        self.assertEqual(configurer.lire_employes(), [{
+            "nom": "Awa", "courriel": "awa@example.com",
+            "telephone": "+15145550101", "disponible": True,
+        }])
+        self.repondre("2", "1")
+        self.assertFalse(configurer.lire_employes()[0]["disponible"])
+        self.repondre("3", "1")
+        self.assertEqual(configurer.lire_employes(), [])
+
+    def test_courriels_actives_puis_desactives(self):
+        with patch.object(alertes.smtplib, "SMTP_SSL") as serveur:
+            self.repondre("5", "moi@example.com")
+        smtp = serveur.return_value.__enter__.return_value
+        smtp.login.assert_called_once_with("moi@example.com", "abcdefghijklmnop")
+        self.assertEqual(coffre.lire_secret("COURRIEL_EXPEDITEUR"), "moi@example.com")
+        self.assertNotIn("abcdefgh", self.sortie.getvalue())
+        self.repondre("6")
+        self.assertEqual(self.coffre, {})
+
+    def test_code_refuse_non_enregistre(self):
+        with patch.object(alertes.smtplib, "SMTP_SSL") as serveur:
+            smtp = serveur.return_value.__enter__.return_value
+            smtp.login.side_effect = smtplib.SMTPAuthenticationError(535, b"non")
+            self.repondre("5", "moi@example.com")
+        self.assertEqual(self.coffre, {})
+
+    def test_cle_gemini(self):
+        self.repondre("4", code="ma-cle")
+        self.assertEqual(coffre.lire_secret("GEMINI_API_KEY"), "ma-cle")
 
 
 class ReseauTest(unittest.TestCase):

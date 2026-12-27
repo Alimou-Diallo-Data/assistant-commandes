@@ -13,6 +13,13 @@ python -m venv .venv-mcp
 
 Si Python est installé via `uv` et que `python` est introuvable, utilise le chemin complet de `python.exe` pour la première commande.
 
+## Utilisation rapide sur Windows
+
+1. `configurer.bat` : employés, clé Gemini et envoi des alertes.
+2. `lancer.bat` : démarre l’assistant.
+
+Ces deux fichiers installent aussi l’environnement au premier lancement.
+
 ## Démo sans clé API
 
 ```powershell
@@ -45,6 +52,24 @@ L’agent lit le message brut du client et choisit un outil :
 Python limite ses choix : il refuse tout numéro que le client n’a pas écrit, toute réponse rédigée sans consultation et toute date absente du registre, et arrête l’échange après six tours. Une demande simple utilise deux appels à Gemini.
 
 Le mode `agent` fait la même chose sans MCP. Les modes `local`, `gemini` et `openai` demandent un numéro et rédigent directement le brouillon. Le mode `openai` utilise `OPENAI_API_KEY`.
+
+## Alerter un employé
+
+Quand l’agent transfère une demande, Python choisit un employé disponible et le prévient. Sans configuration, l’alerte est simulée avec `employes.exemple.json`.
+
+Double-clique sur `configurer.bat` pour ajouter les employés, changer leur disponibilité et activer l’envoi des courriels. C’est à faire une seule fois : les clés sont gardées dans le gestionnaire d’identification de Windows, jamais dans un fichier du projet.
+
+`disponible` dit si l’employé peut recevoir des demandes. `jours`, `debut` et `fin` sont facultatifs et s’ajoutent directement dans `employes.json`. Entre plusieurs employés libres, le programme prend celui qui a reçu le moins de demandes dans la journée.
+
+| Moyen | Configuration |
+|---|---|
+| Texto | `telephone` au format `+15145550101`, et les variables `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` et `TWILIO_NUMERO` |
+| Courriel | `courriel`, et un mot de passe d’application Gmail enregistré avec `configurer.bat` |
+| Notification gratuite | `sujet_ntfy`, suivi dans l’application ntfy |
+
+Le premier moyen configuré est utilisé, dans cet ordre.
+
+Gemini fournit seulement le motif : il ne choisit ni l’employé ni le numéro. Chaque demande est gardée dans `demandes.jsonl`, même si l’envoi échoue. Ce fichier et `employes.json` restent hors de GitHub.
 
 ## Vérifications
 
@@ -87,7 +112,7 @@ Depuis, Python compare chaque date du brouillon au registre. Si elle n’y figur
 
 - Le programme ne vérifie pas l’identité du client. Dans le cas 58, le client cite la commande de son voisin et l’agent en donne le statut. Avant un usage réel, il faudrait demander une preuve, comme le courriel ou le code postal de la commande.
 - Le registre compte trois commandes fictives et tous les messages de test sont inventés.
-- Le transfert à un humain affiche seulement un motif.
+- La disponibilité vient d’un fichier rempli à la main, pas d’un vrai calendrier.
 
 ## Fichiers du projet
 
@@ -95,9 +120,14 @@ Depuis, Python compare chaque date du brouillon au registre. Si elle n’y figur
 |---|---|
 | `main.py` | Interface du terminal, recherche et génération du brouillon |
 | `commandes.json` | Registre fictif |
+| `alertes.py` | Choix de l’employé disponible et envoi de l’alerte |
+| `employes.exemple.json` | Employés fictifs, à copier dans `employes.json` |
+| `configurer.py` | Menu de configuration |
+| `coffre.py` | Lecture et enregistrement des clés |
+| `configurer.bat`, `lancer.bat` | Lanceurs pour Windows |
 | `serveur_mcp.py` | Outil de consultation en lecture seule |
 | `client_mcp.py` | Démo de découverte et d’appel de l’outil |
 | `test_commandes.py` | Tests automatiques |
 | `evaluer_brouillons.py` | Évaluation des brouillons et des choix de l’agent |
 | `cas_agent.json` | Les 60 messages de test et les actions attendues |
-| `requirements-mcp.txt` | Version du SDK MCP utilisée |
+| `requirements-mcp.txt` | Dépendances : SDK MCP et keyring |

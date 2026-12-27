@@ -7,3 +7,5 @@ __pycache__/
 commande.json
 .temp/
 journaux/
+employes.json
+demandes.jsonl
