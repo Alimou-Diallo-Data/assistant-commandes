@@ -14,8 +14,10 @@ from typing import Literal, TypedDict
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import suivi
 from alertes import signaler_demande
 from coffre import lire_secret
+from registres import trouver_client
 
 
 class Commande(TypedDict):
@@ -375,6 +377,17 @@ def demander_au_client(question: str) -> str:
         return ""
 
 
+def identifier_client(texte: str) -> dict | None:
+    """Retrouve le client enregistré à partir du numéro de commande."""
+    if client := trouver_client(extraire_references(texte)):
+        return client
+    try:
+        saisie = input("Numéro de commande du client (Entrée pour passer) : ").strip()
+    except EOFError:
+        return None
+    return trouver_client(extraire_references(saisie))
+
+
 def traiter_message(cle: str, message: str, rechercher: Callable) -> None:
     reponse = executer_agent(cle, message, rechercher, demander_au_client)
     titres = {
@@ -384,14 +397,22 @@ def traiter_message(cle: str, message: str, rechercher: Callable) -> None:
     }
     print(f"\n{titres[reponse.action]} : {reponse.texte}")
     if reponse.action == "transfert":
-        demande = signaler_demande(reponse.texte, message)
+        client = identifier_client(f"{message} {reponse.texte}")
+        if client is None:
+            print("Client non enregistré, il ne sera pas prévenu. Ajoute-le avec configurer.bat.")
+        demande = signaler_demande(reponse.texte, message, client)
         if demande["employe"]:
             print(f"Employé disponible : {demande['employe']} ({demande['courriel']})")
             print(f"Alerte : {demande['texte']}")
         print(f"Demande {demande['numero']} enregistrée, {demande['alerte']}.")
+        if demande["client_prevenu"]:
+            print(f"Client prévenu : {demande['client']} ({demande['courriel_client']})")
+        if demande["etat"] == "en attente":
+            print("Décision attendue : l'employé répond 1 ou 0. Garde cette fenêtre ouverte.")
 
 
 def lancer_agent(mode: str, cle: str) -> None:
+    suivi.demarrer()
     rechercher = chercher_commande_mcp if mode == "agent-mcp" else charger_commandes().get
     print("Écris un message client, ou appuie sur Entrée pour quitter.")
     while True:

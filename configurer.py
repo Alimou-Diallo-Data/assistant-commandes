@@ -1,4 +1,4 @@
-"""Configuration à faire une seule fois : employés, clé Gemini et envoi des alertes."""
+"""Configuration à faire une seule fois : employés, clients, clé Gemini et envoi des alertes."""
 
 import importlib
 import json
@@ -6,12 +6,22 @@ import re
 import smtplib
 import subprocess
 import sys
+from datetime import date
+from difflib import get_close_matches
 from getpass import getpass
 from pathlib import Path
 
 import coffre
 from alertes import FICHIER_EMPLOYES, VARIABLES_COURRIEL, envoyer_courriel
 from coffre import effacer_secret, enregistrer_secret, lire_secret
+from main import FICHIER_COMMANDES, charger_commandes, extraire_references
+from registres import FICHIER_CLIENTS, enregistrer_liste, lire_liste
+
+STATUTS = ("en préparation", "expédiée", "livrée")
+DOMAINES = (
+    "gmail.com", "hotmail.com", "hotmail.ca", "outlook.com", "live.ca", "yahoo.com", "yahoo.ca",
+    "yahoo.fr", "icloud.com", "videotron.ca", "bell.net", "sympatico.ca",
+)
 
 MENU = """
 1. Ajouter un employé
@@ -20,18 +30,9 @@ MENU = """
 4. Enregistrer la clé Gemini
 5. Activer l'envoi des courriels
 6. Désactiver l'envoi des courriels
+7. Ajouter un client
+8. Supprimer un client
 Entrée pour quitter"""
-
-
-def lire_employes() -> list[dict]:
-    if not FICHIER_EMPLOYES.exists():
-        return []
-    return json.loads(FICHIER_EMPLOYES.read_text(encoding="utf-8-sig"))
-
-
-def enregistrer_employes(employes: list[dict]) -> None:
-    lignes = ",\n".join(f"  {json.dumps(e, ensure_ascii=False)}" for e in employes)
-    FICHIER_EMPLOYES.write_text(f"[\n{lignes}\n]\n" if employes else "[]\n", encoding="utf-8")
 
 
 def normaliser_telephone(saisie: str) -> str:
@@ -41,10 +42,21 @@ def normaliser_telephone(saisie: str) -> str:
     return f"+{chiffres}" if chiffres else ""
 
 
+def corriger_domaine(courriel: str) -> str:
+    """Repère les fautes de frappe courantes, comme gamil.com."""
+    nom, domaine = courriel.rsplit("@", 1)
+    proches = get_close_matches(domaine.lower(), DOMAINES, n=1, cutoff=0.8)
+    if domaine.lower() in DOMAINES or not proches:
+        return courriel
+    propose = f"{nom}@{proches[0]}"
+    reponse = input(f"Voulais-tu dire {propose} ? (o/n) : ").strip().lower()
+    return propose if reponse.startswith("o") else courriel
+
+
 def demander_courriel(invite: str) -> str:
     while saisie := input(invite).strip():
         if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", saisie):
-            return saisie
+            return corriger_domaine(saisie)
         print("Ce courriel n'a pas l'air valide.")
     return ""
 
@@ -57,11 +69,18 @@ def afficher_employes(employes: list[dict]) -> None:
         print(f"  {rang}. {employe['nom']} ({employe['courriel']}) : {etat}{horaire}")
 
 
-def choisir(employes: list[dict]) -> dict | None:
-    saisie = input("Numéro de l'employé : ").strip()
-    if saisie.isdecimal() and 1 <= int(saisie) <= len(employes):
-        return employes[int(saisie) - 1]
-    print("Aucun employé à ce numéro.")
+def afficher_clients(clients: list[dict]) -> None:
+    print("Clients :" if clients else "Aucun client enregistré.")
+    for rang, client in enumerate(clients, 1):
+        numeros = ", ".join(client["commandes"])
+        print(f"  {rang}. {client['nom']} ({client['courriel']}) : {numeros}")
+
+
+def choisir(elements: list[dict]) -> dict | None:
+    saisie = input("Numéro dans la liste : ").strip()
+    if saisie.isdecimal() and 1 <= int(saisie) <= len(elements):
+        return elements[int(saisie) - 1]
+    print("Rien à ce numéro.")
     return None
 
 
@@ -73,23 +92,77 @@ def ajouter_employe() -> None:
         return
     telephone = normaliser_telephone(input("Téléphone (facultatif) : "))
     employe = {"nom": nom, "courriel": courriel, "telephone": telephone, "disponible": True}
-    enregistrer_employes([*lire_employes(), employe])
+    enregistrer_liste(FICHIER_EMPLOYES, [*lire_liste(FICHIER_EMPLOYES), employe])
     print(f"{nom} est ajouté et disponible.")
 
 
 def changer_disponibilite() -> None:
-    employes = lire_employes()
+    employes = lire_liste(FICHIER_EMPLOYES)
     if employe := choisir(employes):
         employe["disponible"] = not employe["disponible"]
-        enregistrer_employes(employes)
+        enregistrer_liste(FICHIER_EMPLOYES, employes)
 
 
 def supprimer_employe() -> None:
-    employes = lire_employes()
+    employes = lire_liste(FICHIER_EMPLOYES)
     if employe := choisir(employes):
         employes.remove(employe)
-        enregistrer_employes(employes)
+        enregistrer_liste(FICHIER_EMPLOYES, employes)
         print(f"{employe['nom']} est supprimé.")
+
+
+def creer_commande(numero: str) -> bool:
+    print(f"La commande {numero} n'existe pas encore. Son statut :")
+    for rang, statut in enumerate(STATUTS, 1):
+        print(f"  {rang}. {statut}")
+    choix = input("Ton choix : ").strip()
+    if choix not in ("1", "2", "3"):
+        return False
+    statut, jour = STATUTS[int(choix) - 1], None
+    if statut != "livrée" and (saisie := input("Livraison prévue, AAAA-MM-JJ (facultatif) : ")):
+        try:
+            jour = date.fromisoformat(saisie.strip()).isoformat()
+        except ValueError:
+            print("Date non reconnue, elle reste vide.")
+    commandes = charger_commandes() | {numero: {"statut": statut, "date_estimee": jour}}
+    lignes = ",\n".join(
+        f"  {json.dumps(n)}: {json.dumps(c, ensure_ascii=False)}" for n, c in commandes.items()
+    )
+    FICHIER_COMMANDES.write_text(f"{{\n{lignes}\n}}\n", encoding="utf-8")
+    return True
+
+
+def ajouter_client() -> None:
+    """Un courriel déjà connu reçoit la commande en plus des siennes."""
+    nom = input("Nom du client : ").strip()
+    courriel = demander_courriel("Courriel : ") if nom else ""
+    references = extraire_references(input("Numéro de commande (ex. C103) : ")) if courriel else ()
+    if len(references) != 1:
+        print("Ajout annulé.")
+        return
+    [numero] = references
+    clients = lire_liste(FICHIER_CLIENTS)
+    if proprietaire := next((c for c in clients if numero in c["commandes"]), None):
+        print(f"{numero} appartient déjà à {proprietaire['nom']}.")
+        return
+    if numero not in charger_commandes() and not creer_commande(numero):
+        print("Ajout annulé.")
+        return
+    client = next((c for c in clients if c["courriel"].lower() == courriel.lower()), None)
+    if client:
+        client["commandes"].append(numero)
+    else:
+        clients.append({"nom": nom, "courriel": courriel, "commandes": [numero]})
+    enregistrer_liste(FICHIER_CLIENTS, clients)
+    print(f"{numero} est associée à {client['nom'] if client else nom}.")
+
+
+def supprimer_client() -> None:
+    clients = lire_liste(FICHIER_CLIENTS)
+    if client := choisir(clients):
+        clients.remove(client)
+        enregistrer_liste(FICHIER_CLIENTS, clients)
+        print(f"{client['nom']} est supprimé.")
 
 
 def enregistrer_cle_gemini() -> None:
@@ -108,7 +181,9 @@ def activer_courriels() -> None:
         return
     valeurs = dict(zip(VARIABLES_COURRIEL, (adresse, code), strict=True))
     try:
-        envoyer_courriel(adresse, "Essai de l'assistant de commandes", valeurs)
+        envoyer_courriel(
+            adresse, "Essai de l'assistant de commandes", "L'envoi des alertes est activé.", valeurs
+        )
     except smtplib.SMTPAuthenticationError:
         print("Google refuse ce code. Vient-il bien de ce compte ? Rien n'est enregistré.")
         return
@@ -129,6 +204,7 @@ def desactiver_courriels() -> None:
 ACTIONS = {
     "1": ajouter_employe, "2": changer_disponibilite, "3": supprimer_employe,
     "4": enregistrer_cle_gemini, "5": activer_courriels, "6": desactiver_courriels,
+    "7": ajouter_client, "8": supprimer_client,
 }
 
 
@@ -147,7 +223,8 @@ def installer_modules() -> None:
 
 def main() -> None:
     while True:
-        afficher_employes(lire_employes())
+        afficher_employes(lire_liste(FICHIER_EMPLOYES))
+        afficher_clients(lire_liste(FICHIER_CLIENTS))
         print("Clé Gemini :", "enregistrée" if lire_secret("GEMINI_API_KEY") else "manquante")
         actif = all(lire_secret(nom) for nom in VARIABLES_COURRIEL)
         print("Envoi des courriels :", "activé" if actif else "désactivé (simulation)")

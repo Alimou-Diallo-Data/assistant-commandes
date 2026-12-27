@@ -8,4 +8,5 @@ commande.json
 .temp/
 journaux/
 employes.json
-demandes.jsonl
+clients.json
+demandes.*

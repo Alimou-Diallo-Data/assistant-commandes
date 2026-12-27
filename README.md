@@ -15,7 +15,7 @@ Si Python est installé via `uv` et que `python` est introuvable, utilise le che
 
 ## Utilisation rapide sur Windows
 
-1. `configurer.bat` : employés, clé Gemini et envoi des alertes.
+1. `configurer.bat` : employés, clients, clé Gemini et envoi des alertes.
 2. `lancer.bat` : démarre l’assistant.
 
 Ces deux fichiers installent aussi l’environnement au premier lancement.
@@ -57,19 +57,30 @@ Le mode `agent` fait la même chose sans MCP. Les modes `local`, `gemini` et `op
 
 Quand l’agent transfère une demande, Python choisit un employé disponible et le prévient. Sans configuration, l’alerte est simulée avec `employes.exemple.json`.
 
-Double-clique sur `configurer.bat` pour ajouter les employés, changer leur disponibilité et activer l’envoi des courriels. C’est à faire une seule fois : les clés sont gardées dans le gestionnaire d’identification de Windows, jamais dans un fichier du projet.
+Double-clique sur `configurer.bat` pour ajouter les employés et les clients, changer les disponibilités et activer l’envoi des courriels. C’est à faire une seule fois : les clés sont gardées dans le gestionnaire d’identification de Windows, jamais dans un fichier du projet.
 
 `disponible` dit si l’employé peut recevoir des demandes. `jours`, `debut` et `fin` sont facultatifs et s’ajoutent directement dans `employes.json`. Entre plusieurs employés libres, le programme prend celui qui a reçu le moins de demandes dans la journée.
 
 | Moyen | Configuration |
 |---|---|
-| Texto | `telephone` au format `+15145550101`, et les variables `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` et `TWILIO_NUMERO` |
 | Courriel | `courriel`, et un mot de passe d’application Gmail enregistré avec `configurer.bat` |
+| Texto | `telephone` au format `+15145550101`, et les variables `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` et `TWILIO_NUMERO` |
 | Notification gratuite | `sujet_ntfy`, suivi dans l’application ntfy |
 
 Le premier moyen configuré est utilisé, dans cet ordre.
 
-Gemini fournit seulement le motif : il ne choisit ni l’employé ni le numéro. Chaque demande est gardée dans `demandes.jsonl`, même si l’envoi échoue. Ce fichier et `employes.json` restent hors de GitHub.
+Gemini fournit seulement le motif : il ne choisit ni l’employé ni le numéro. Chaque demande est gardée dans `demandes.jsonl`, même si l’envoi échoue. Ce fichier, `employes.json` et `clients.json` restent hors de GitHub.
+
+### Décision et suivi du client
+
+Pour un remboursement, une annulation ou un retour, l’employé répond au courriel avec **1** (approuver) ou **0** (refuser). Le client reçoit un accusé de réception, puis la décision.
+
+Les clients sont enregistrés dans `configurer.bat` avec leur nom, leur courriel et leurs commandes. Le programme retrouve l’adresse à partir du numéro de commande : personne ne la tape pendant l’échange, et la réponse va toujours au propriétaire de la commande.
+
+- Le programme lit les réponses toutes les 20 secondes pendant que l’assistant est ouvert, et reprend celles reçues entre-temps au lancement suivant.
+- Il n’accepte une réponse que si elle vient de l’employé choisi et contient le code unique de la demande. Dans la boîte, il cherche seulement ces codes, sans rien modifier.
+- La première décision est définitive. Une réponse incomprise entraîne une seule relance.
+- Les courriels envoyés au client sont des textes fixes : aucun ne vient de Gemini.
 
 ## Vérifications
 
@@ -112,6 +123,8 @@ Depuis, Python compare chaque date du brouillon au registre. Si elle n’y figur
 
 - Le programme ne vérifie pas l’identité du client. Dans le cas 58, le client cite la commande de son voisin et l’agent en donne le statut. Avant un usage réel, il faudrait demander une preuve, comme le courriel ou le code postal de la commande.
 - Le registre compte trois commandes fictives et tous les messages de test sont inventés.
+- Le programme transmet la décision, mais n’effectue aucun remboursement.
+- Si l’employé ne répond pas, personne d’autre n’est prévenu.
 - La disponibilité vient d’un fichier rempli à la main, pas d’un vrai calendrier.
 
 ## Fichiers du projet
@@ -125,6 +138,8 @@ Depuis, Python compare chaque date du brouillon au registre. Si elle n’y figur
 | `configurer.py` | Menu de configuration |
 | `coffre.py` | Lecture et enregistrement des clés |
 | `configurer.bat`, `lancer.bat` | Lanceurs pour Windows |
+| `registres.py` | Listes des employés et des clients |
+| `suivi.py` | Lecture des décisions et envoi au client |
 | `serveur_mcp.py` | Outil de consultation en lecture seule |
 | `client_mcp.py` | Démo de découverte et d’appel de l’outil |
 | `test_commandes.py` | Tests automatiques |
