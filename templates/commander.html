@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% from "adresse.html" import champs %}
+{% block titre %}Commander{% endblock %}
+{% block page %}bureau{% endblock %}
+{% block menu %}<a href="{{ url_for('accueil') }}">{{ 'Mes colis' if client else 'Suivre un colis' }}</a>{% endblock %}
+{% block contenu %}
+<h1>Passer une commande</h1>
+<form method="post" class="deux achat">
+  {{ m.jeton(formulaire) }}<input type="hidden" name="confirme" value="{{ saisie.courriel }}"><input type="hidden" name="envoi" value="{{ envoi }}">
+  <fieldset>
+    <legend>Votre commande</legend>
+    <label>Que voulez-vous commander ?<textarea name="contenu" rows="4" maxlength="300" required>{{ saisie.contenu }}</textarea></label>
+    {% if client %}<p class="note">Commande au nom de {{ client.nom }}, {{ client.courriel }}.</p>{% else %}
+    <label>Votre nom<input name="nom" value="{{ saisie.nom }}" maxlength="80" autocomplete="name" required></label>
+    <label>Courriel<input name="courriel" type="email" value="{{ saisie.courriel }}" autocomplete="email" required></label>
+    <small>Votre numéro de commande arrivera à cette adresse.</small>{% endif %}
+  </fieldset>
+  <fieldset>
+    <legend>Adresse de livraison</legend>
+    {{ champs(saisie, provinces, suggestions) }}
+    <button>Commander</button>
+  </fieldset>
+</form>
+<script>
+document.querySelector(".achat").addEventListener("submit", ({ target }) => {
+  const bouton = target.querySelector("button");
+  bouton.disabled = true;
+  bouton.textContent = "Vérification de l’adresse…";
+});
+addEventListener("pageshow", ({ persisted }) => persisted && location.reload());
+</script>
+{% endblock %}

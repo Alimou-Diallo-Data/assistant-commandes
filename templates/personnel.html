@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block page %}bureau{% endblock %}
+{% block menu %}
+{% for page, nom in (('activite', 'Activité'), ('demandes', 'Demandes'), ('livraisons', 'Livraisons'), ('equipe', 'Équipe'), ('clients', 'Clients')) if responsable or page in ('demandes', 'livraisons') %}
+<a href="{{ url_for(page) }}" {% if request.endpoint == page %}aria-current="page"{% endif %}>{{ nom }}</a>
+{% endfor %}
+{% if compte %}
+<form method="post" action="{{ url_for('changer_ma_disponibilite') }}" class="presence">{{ m.jeton(formulaire) }}<button class="interrupteur" role="switch" aria-checked="{{ 'true' if compte.disponible else 'false' }}" aria-label="Je reçois des demandes"></button> <span>{{ compte.nom }}, {{ 'disponible' if compte.disponible else 'non disponible' }}</span></form>
+<a href="{{ url_for('choisir_mot_de_passe') }}">Mot de passe</a>
+{% endif %}
+<form method="post" action="{{ url_for('quitter') }}">{{ m.jeton(formulaire) }}<button class="discret">Se déconnecter</button></form>
+{% endblock %}

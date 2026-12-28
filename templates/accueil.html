@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "dessins.html" as d %}
+{% block titre %}Suivre un colis{% endblock %}
+{% block page %}accueil{% endblock %}
+{% block menu %}<a href="{{ url_for('accueil', voir=1) }}">Mes commandes</a><a href="{{ url_for('demandes') }}">Accès employés</a>{% endblock %}
+{% block contenu %}
+<section class="affiche">
+  <div><h1>Où est rendu votre colis ?</h1>
+  <a class="bouton" href="{{ url_for('commander') }}">Passer une commande</a></div>
+  <div class="scene">{{ d.rue() }}{{ d.camion() }}</div>
+</section>
+{% include "discussion.html" %}
+{% endblock %}

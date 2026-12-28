@@ -1,0 +1,48 @@
+{% extends "personnel.html" %}
+{% block titre %}Demandes{% endblock %}
+{% block contenu %}
+<div id="travail">
+{% set n = attente|length %}
+<h1>{% if n == 0 %}Tout est réglé{% elif n == 1 %}Une demande attend une décision{% else %}{{ n }} demandes attendent une décision{% endif %}</h1>
+{% if responsable and n %}<p class="avis">Les décisions se prennent avec un compte d’employé, pour savoir qui a tranché.</p>{% endif %}
+{% if not courriels_actifs %}<p class="avis">L’envoi des courriels est désactivé : ni l’équipe ni les clients ne sont prévenus. Activez-le avec configurer.bat.</p>{% endif %}
+{% for d in attente %}
+<article class="dossier">
+  <div class="propos">
+    <h2>{{ d.type|capitalize }}{% if d.commande.startswith('C') %} de {{ d.commande }}{% endif %}</h2>
+    <blockquote>{{ d.message }}</blockquote>
+    <p>{% if d.fiche %}<a href="{{ url_for('fiche_client', identifiant=d.fiche) }}">{{ d.client }}</a>{% else %}{{ d.client or 'Client non enregistré' }}{% endif %}{% if d.courriel_client %}, <a href="mailto:{{ d.courriel_client }}">{{ d.courriel_client }}</a>{% endif %}</p>
+  </div>
+  <div class="decision">
+    {% if d.permise %}<form method="post" action="{{ url_for('trancher', identifiant=d.id) }}">
+      {{ m.jeton(formulaire) }}
+      <button name="choix" value="1">Approuver</button>
+      <button name="choix" value="0" class="contour">Refuser</button>
+    </form>{% elif compte %}<p><strong>C’est votre propre demande.</strong> Un collègue doit s’en occuper.</p>{% endif %}
+    {% if d.employe %}
+    <p>Confiée à {{ d.employe }} {{ d.confiee_le|moment }}{% if 'échec' in d.alerte %}<strong class="non">, {{ d.alerte }}</strong>{% endif %}</p>
+    <meter min="0" max="{{ delai }}" value="{{ d.reste }}">{{ d.reste }} min</meter>
+    <p>{% if d.reste %}Passe à un collègue dans {{ d.reste }} min{% else %}En attente d’un collègue disponible{% endif %}</p>
+    {% else %}<p>Personne n’est disponible. {% if responsable %}<a href="{{ url_for('equipe') }}">Voir l’équipe</a>{% endif %}</p>{% endif %}
+  </div>
+</article>
+{% else %}<p>Les nouvelles demandes apparaîtront ici d’elles-mêmes.</p>{% endfor %}
+{% if autres %}
+<h2 class="titre-liste">Déjà traitées</h2>
+<div class="defile"><table>
+<thead><tr><th>Demande</th><th>Client</th><th>Motif</th><th>Traitée par</th><th>Reçue</th><th>Résultat</th></tr></thead>
+<tbody>{% for d in autres %}<tr><td>{{ d.numero }}</td><td>{% if d.fiche %}<a href="{{ url_for('fiche_client', identifiant=d.fiche) }}">{{ d.client }}</a>{% else %}{{ d.client or 'Non enregistré' }}{% endif %}</td><td>{{ d.motif }}</td><td>{{ d.decidee_par or d.employe or 'Personne' }}</td><td>{{ d.date|moment }}</td><td>{{ m.etat(d.etat) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+</div>
+<script>
+setInterval(async () => {
+  const travail = document.getElementById("travail");
+  if (travail.contains(document.activeElement)) return;
+  const reponse = await fetch(location.href).catch(() => null);
+  if (!reponse?.ok || reponse.redirected) return;
+  const page = new DOMParser().parseFromString(await reponse.text(), "text/html");
+  travail.innerHTML = page.getElementById("travail").innerHTML;
+}, 10000);
+</script>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% macro camion() %}
+<svg class="camion" viewBox="0 0 170 96" aria-hidden="true">
+  <path class="papier" d="M4 10h100v66H4z"/><path class="encre-plein" d="M4 58h100v18H4z"/>
+  <path class="papier" d="M104 30h30l22 22v24h-52z"/><path class="vitre" d="M112 38h19l14 14h-33z"/>
+  <path class="ligne" d="M40 26h28v20H40zM54 26v8"/>
+  {% for x in (34, 130) %}<g class="roue" style="transform-origin:{{ x }}px 78px"><circle class="encre-plein" cx="{{ x }}" cy="78" r="13"/><circle class="papier" cx="{{ x }}" cy="78" r="5"/><path class="rayon" d="M{{ x }} 68v5M{{ x }} 83v5M{{ x - 10 }} 78h5M{{ x + 5 }} 78h5"/></g>{% endfor %}
+</svg>
+{% endmacro %}
+
+{% macro boite() %}
+<svg class="boite" viewBox="0 0 48 44" aria-hidden="true">
+  <path class="carton" d="M3 12h42v29H3z"/><path class="carton" d="M3 12l6-9h30l6 9z"/><path class="ruban" d="M20 3h8l1 9v10H19V12z"/>
+</svg>
+{% endmacro %}
+
+{% macro trajet(statut) %}
+{% set etape = {'en préparation': 0, 'expédiée': 1, 'livrée': 2}[statut] %}
+<div class="trajet etape-{{ etape }}">
+  <div class="route"><span class="mobile">{% if etape == 1 %}{{ camion() }}{% else %}{{ boite() }}{% endif %}</span></div>
+  <ol>{% for nom in ('Préparation', 'En route', 'Livrée') %}<li {% if loop.index0 == etape %}aria-current="step"{% endif %}>{{ nom }}</li>{% endfor %}</ol>
+</div>
+{% endmacro %}
+
+{% macro rue() %}
+<svg class="rue" viewBox="0 0 640 300" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+  <g class="maisons">
+    <path class="papier" d="M250 70h140v200H250zM390 100h120v170H390zM510 58h140v212H510z"/>
+    <path class="encre-plein" d="M244 62h152v10H244zM386 92h124v9H386zM504 50h146v10H504z"/>
+    <path class="ligne" d="M296 62V48h48v14M560 50V38h44v12"/>
+    {% for x, y in ((268, 90), (340, 90), (340, 158), (408, 118), (468, 118), (468, 184), (528, 80), (528, 146), (600, 80)) %}<path class="vitre" d="M{{ x }} {{ y }}h28v38h-28z"/><path class="ligne" d="M{{ x + 14 }} {{ y }}v38"/>{% endfor %}
+    <path class="encre-plein" d="M270 156h26v52h-26zM410 184h26v0zM340 222h26v48h-26zM412 220h26v50h-26zM604 148h26v52h-26zM532 222h26v48h-26z"/>
+    <path class="ligne" d="M258 208h62M258 208v-20M320 208v-20h-62"/>
+    <path class="ligne epais" d="M318 208c-4 26-22 40-46 62M306 208c-6 22-22 34-44 54"/>
+    <path class="ligne" d="M304 216h13M299 226h14M291 236h15M281 246h16M270 256h16"/>
+    <path class="ligne" d="M592 200h50M592 200v-20h50"/>
+    <path class="ligne epais" d="M594 200c4 26 20 42 42 64M606 200c4 20 18 34 40 52"/>
+    <path class="ligne" d="M595 210h13M599 221h14M605 232h16M614 243h17"/>
+  </g>
+  <path class="encre-plein" d="M0 270h650v4H0z"/>
+</svg>
+{% endmacro %}

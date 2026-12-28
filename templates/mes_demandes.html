@@ -1,0 +1,4 @@
+{% import "macros.html" as m %}
+{% for d in demandes %}
+<li><span>{{ (d.type or 'question')|capitalize }}{% if d.commande.startswith('C') %} pour {{ d.commande }}{% endif %}<small>Demande {{ d.numero }}, {{ d.date|moment }}</small></span>{{ m.etat(d.etat) }}</li>
+{% endfor %}

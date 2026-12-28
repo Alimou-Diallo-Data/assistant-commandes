@@ -1,0 +1,45 @@
+{% extends "personnel.html" %}
+{% import "macros.html" as m %}
+{% import "dessins.html" as d %}
+{% from "historique.html" import historique %}
+{% from "adresse.html" import champs %}
+{% block titre %}{{ client.nom }}{% endblock %}
+{% block contenu %}
+<h1>{{ client.nom }}</h1>
+<p class="contact"><a href="mailto:{{ client.courriel }}">{{ client.courriel }}</a></p>
+<div class="deux">
+  <section class="colis">
+    {% for c in commandes %}
+    <article>
+      <h2>{{ c.numero }}{% if c.en_retard %}, <span class="non">en retard depuis le {{ c.date_estimee|date_lisible }}</span>{% endif %}</h2>
+      {{ d.trajet(c.statut) }}
+      {% if c.contenu %}<p class="note">{{ c.contenu }}</p>{% endif %}
+      <p class="note">{% if c.adresse %}Livraison au {{ c|formater_adresse }}, {{ m.verification(c) }}{% else %}Aucune adresse de livraison{% endif %}</p>
+      {% if c.position %}<div class="carte">{% include "carte.html" %}</div>{% endif %}
+      {% if responsable %}
+      <form method="post" action="{{ url_for('modifier_commande', numero=c.numero) }}" class="mise-a-jour">
+        {{ m.jeton(formulaire) }}
+        <label>Statut<select name="statut">{% for s in statuts %}<option {{ 'selected' if s == c.statut }}>{{ s }}</option>{% endfor %}</select></label>
+        <label>Livraison prévue<input name="date_estimee" type="date" max="{{ date_max }}" value="{{ c.date_estimee or '' }}"></label>
+        <button>Mettre à jour</button>
+        <button name="action" value="renvoyer" class="discret" formnovalidate>Renvoyer le numéro au client</button>
+      </form>
+      <details class="historique"><summary>{{ 'Corriger' if c.adresse else 'Ajouter' }} l’adresse</summary>
+      <form method="post" action="{{ url_for('modifier_commande', numero=c.numero) }}" class="adresse">{{ m.jeton(formulaire) }}<label>Contenu<input name="contenu" value="{{ c.contenu }}" maxlength="300"></label>{{ champs(c, provinces, suggestions) }}<button name="action" value="adresse">Enregistrer l’adresse</button></form></details>
+      {% endif %}
+      {% if c.evenements %}{{ historique(c) }}{% else %}<p class="note">Aucun changement noté pour l’instant.</p>{% endif %}
+    </article>
+    {% else %}<p>Aucune commande associée à ce client.</p>{% endfor %}
+  </section>
+  <section>
+    <h2>{% if demandes|length > 1 %}Ses {{ demandes|length }} demandes{% elif demandes %}Sa seule demande{% else %}Aucune demande{% endif %}</h2>
+    <ul class="fiches">
+    {% for x in demandes %}
+      <li><span><strong>{{ (x.type or 'question')|capitalize }}{% if x.commande.startswith('C') %} pour {{ x.commande }}{% endif %}</strong>
+      <span class="commande">« {{ x.message }} »</span>
+      <small>{{ x.numero }}, {{ x.date|moment }}{% if x.etat == 'en attente' %}{% if x.employe %}, confiée à {{ x.employe }}{% endif %}{% elif x.decidee_par or x.employe %}, traitée par {{ x.decidee_par or x.employe }}{% endif %}</small></span>{{ m.etat(x.etat) }}</li>
+    {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

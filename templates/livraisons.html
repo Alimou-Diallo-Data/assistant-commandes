@@ -1,0 +1,37 @@
+{% extends "personnel.html" %}
+{% block titre %}Livraisons{% endblock %}
+{% block contenu %}
+<h1>Colis en cours de livraison</h1>
+<ul class="fiches livraisons">
+{% for c in commandes %}
+<li>
+  <span><strong>{{ c.numero }}</strong> pour {{ c.nom }}
+    <span class="commande">{% if c.adresse %}{{ c|formater_adresse }}, {{ m.verification(c) }}{% else %}Adresse non indiquée{% endif %}</span>
+    {% if c.position %}<small>Dernière position : {{ 'point GPS' if c.position|est_gps else c.position }}, {{ c.position_le|moment }}</small>{% endif %}
+    {% if c.adresse or c.position %}<a href="{{ c|itineraire }}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Maps</a>{% endif %}</span>
+  <form method="post" action="{{ url_for('situer', numero=c.numero) }}">
+    {{ m.jeton(formulaire) }}
+    <label>Où est le colis ?<input name="position" maxlength="120" placeholder="Centre de tri, Saint-Laurent" required></label>
+    <div class="boutons"><button>Enregistrer</button><button type="button" class="contour" data-gps>Utiliser ma position</button></div>
+    <small role="status"></small>
+  </form>
+</li>
+{% else %}<li>Aucun colis en route. Une commande apparaît ici quand son statut passe à « expédiée ».</li>{% endfor %}
+</ul>
+<script>
+document.addEventListener("click", ({ target }) => {
+  if (!("gps" in target.dataset)) return;
+  const formulaire = target.form, note = formulaire.querySelector("[role=status]");
+  if (!navigator.geolocation) return void (note.textContent = "Ce navigateur ne donne pas la position. Écrivez le lieu.");
+  target.disabled = true;
+  note.textContent = "Recherche de la position…";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    formulaire.position.value = `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`;
+    formulaire.requestSubmit();
+  }, () => {
+    target.disabled = false;
+    note.textContent = "Position refusée ou introuvable. Écrivez le lieu.";
+  }, { enableHighAccuracy: true, timeout: 15000 });
+});
+</script>
+{% endblock %}

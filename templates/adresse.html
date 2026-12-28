@@ -1,0 +1,17 @@
+{% macro champs(saisie, provinces, suggestions, requis=true) %}
+{% set requis = 'required' if requis %}
+<div class="recherche">
+<label>Numéro et rue<input name="adresse" value="{{ saisie.adresse }}" maxlength="120" placeholder="1200, rue Sherbrooke Ouest" {% if suggestions %}data-source="{{ url_for('suggerer_adresses') }}" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off"{% else %}autocomplete="address-line1"{% endif %} {{ requis }}></label>
+{% if suggestions %}<small role="status">Commencez à écrire, puis choisissez votre adresse.</small>{% endif %}
+</div>
+<div class="paire">
+  <label>Appartement (facultatif)<input name="appartement" value="{{ saisie.appartement }}" maxlength="30" autocomplete="address-line2"></label>
+  <label>Boîte postale (facultatif)<input name="boite_postale" value="{{ saisie.boite_postale }}" maxlength="30"></label>
+</div>
+<label>Ville<input name="ville" value="{{ saisie.ville }}" maxlength="60" autocomplete="address-level2" {{ requis }}></label>
+<div class="paire">
+  <label>Province<select name="province" autocomplete="address-level1">{% for p in provinces %}<option {{ 'selected' if p == saisie.province }}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Code postal<input name="code_postal" value="{{ saisie.code_postal }}" maxlength="7" autocomplete="postal-code" placeholder="H2X 1Y4" {{ requis }}></label>
+</div>
+{% if suggestions %}<script src="{{ url_for('static', filename='adresse.js') }}" defer></script>{% endif %}
+{% endmacro %}

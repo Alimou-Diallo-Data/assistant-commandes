@@ -1,0 +1,6 @@
+{% macro tableau(commandes) %}
+<div class="defile"><table>
+<thead><tr><th>Commande</th><th>Client</th><th>Statut</th><th>Créée</th><th>Livraison prévue</th></tr></thead>
+<tbody>{% for c in commandes %}<tr><td>{{ c.numero }}</td><td>{% if c.client_id %}<a href="{{ url_for('fiche_client', identifiant=c.client_id) }}">{{ c.nom }}</a>{% else %}{{ c.nom }}{% endif %}</td><td>{{ c.statut|capitalize }}</td><td>{% if c.creee_le %}{{ c.creee_le|moment }}{% else %}Date inconnue{% endif %}</td><td>{% if c.date_estimee and c.statut != 'livrée' %}{{ c.date_estimee|date_lisible }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endmacro %}

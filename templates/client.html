@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% import "dessins.html" as d %}
+{% from "historique.html" import historique %}
+{% block titre %}Mes colis{% endblock %}
+{% block page %}client{% endblock %}
+{% block menu %}<form method="post" action="{{ url_for('quitter') }}">{{ m.jeton(formulaire) }}<button class="discret">Se déconnecter</button></form>{% endblock %}
+{% block contenu %}
+<div class="deux">
+  <section class="colis">
+    <h1>Bonjour {{ client.nom }}</h1>
+    <a class="bouton" href="{{ url_for('commander') }}">Passer une commande</a>
+    {% for c in commandes %}
+    <article>
+      <h2>{% if c.statut == 'livrée' %}{{ c.numero }} est livrée{% elif c.en_retard %}{{ c.numero }} a du retard{% elif c.statut == 'expédiée' %}{% if c.date_estimee %}{{ c.numero }} arrive le {{ c.date_estimee|date_lisible }}{% else %}{{ c.numero }} est en route{% endif %}{% else %}{{ c.numero }} est en préparation{% endif %}</h2>
+      {% if c.en_retard %}<p>Elle était prévue le {{ c.date_estimee|date_lisible }}. Écrivez-nous pour en savoir plus.</p>{% endif %}
+      {{ d.trajet(c.statut) }}
+      <div class="carte" data-source="{{ url_for('position_du_colis', numero=c.numero) }}" {{ 'hidden' if c.statut != 'expédiée' }}>{% include "carte.html" %}</div>
+      {% if c.contenu %}<p class="note">{{ c.contenu }}</p>{% endif %}
+      {% if c.adresse %}<p class="note">Livraison au {{ c|formater_adresse }}</p>{% endif %}
+      {{ historique(c) }}
+    </article>
+    {% endfor %}
+    <div id="zone-demandes" {{ 'hidden' if not demandes }}>
+      <h2>Vos demandes</h2>
+      <ul class="demandes" id="demandes">{% include "mes_demandes.html" %}</ul>
+    </div>
+  </section>
+  {% include "discussion.html" %}
+</div>
+<script>
+const liste = document.getElementById("demandes");
+async function actualiser() {
+  const reponse = await fetch("{{ url_for('mes_demandes') }}").catch(() => null);
+  if (!reponse?.ok) return;
+  const page = await reponse.text();
+  if (page === liste.innerHTML) return;
+  liste.innerHTML = page;
+  document.getElementById("zone-demandes").hidden = !liste.children.length;
+}
+document.addEventListener("reponse", actualiser);
+setInterval(actualiser, 15000);
+
+// La carte suit le colis sans recharger la page.
+setInterval(() => document.querySelectorAll(".carte:not([hidden])").forEach(async (zone) => {
+  const reponse = await fetch(zone.dataset.source).catch(() => null);
+  if (!reponse?.ok) return;
+  const page = document.createElement("template");
+  page.innerHTML = await reponse.text();
+  const nouvelle = page.content.firstElementChild;
+  if (nouvelle.dataset.version !== zone.firstElementChild.dataset.version) zone.replaceChildren(nouvelle);
+}), 20000);
+</script>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% import "macros.html" as m %}
+{% if conversation.besoin %}
+<form method="post" action="{{ url_for('identification') }}" class="identite">
+  {{ m.jeton(formulaire) }}<input type="hidden" name="confirme" value="{{ conversation.courriel }}">
+  {% if conversation.besoin == 'contact' %}
+  <label>Votre nom<input name="nom" autocomplete="name" required></label>
+  {% else %}
+  <label>Numéro de commande<input name="commande" value="{{ conversation.commande }}" placeholder="C102" autocomplete="off" required></label>
+  {% endif %}
+  <label>Courriel<input name="courriel" type="email" value="{{ conversation.courriel }}" autocomplete="email" required></label>
+  <button>Continuer</button>
+</form>
+{% endif %}
+{% if conversation.achat %}<a class="bouton" href="{{ url_for('commander') }}">Passer une commande</a>{% endif %}
+{% if choix %}<div class="choix">{% for texte in choix %}<button type="button" class="contour" data-message="{{ texte }}">{{ texte }}</button>{% endfor %}</div>{% endif %}

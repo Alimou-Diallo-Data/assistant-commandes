@@ -1,0 +1,51 @@
+{% extends "personnel.html" %}
+{% from "tableau_commandes.html" import tableau %}
+{% macro pluriel(n, mot) %}{{ n }} {{ mot }}{{ 's' if n > 1 }}{% endmacro %}
+{% macro barres(titre, cle) %}
+{% set haut = details|map(attribute=cle)|max %}
+<figure class="barres">
+  <figcaption>{{ titre }}</figcaption>
+  {% if haut %}
+  <div class="echelle"><span>{{ haut }}</span><span>0</span></div>
+  <ol>{% for d in details %}<li><a href="{{ url_for('activite', periode='jour' if genre == 'mois' else 'mois', date=d.jour) }}" aria-label="{{ d.nom }} : {{ d[cle] }}"><i style="height: {{ (100 * d[cle] / haut)|round(1) }}%"></i><span class="bulle-info"><b>{{ d[cle] }}</b> {{ d.nom }}</span></a><small>{% if genre == 'annee' or loop.index == 1 or loop.index % 5 == 0 %}{{ d.court }}{% endif %}</small></li>{% endfor %}</ol>
+  {% else %}<p>Aucune pour cette période.</p>{% endif %}
+</figure>
+{% endmacro %}
+{% block titre %}Activité{% endblock %}
+{% block contenu %}
+<section>
+  <h1>En ce moment</h1>
+  <ul class="chiffres">{% for e in etats %}<li><a href="{{ url_for('commandes', etat=e.cle) }}"><b {% if e.cle == 'retard' and e.total %}class="non"{% endif %}>{{ e.total }}</b> {{ e.nom }}</a></li>{% endfor %}</ul>
+</section>
+<section class="periode">
+  <div class="reglages">
+    <nav class="onglets" aria-label="Période">{% for cle, texte in (('jour', 'Par jour'), ('mois', 'Par mois'), ('annee', 'Par année')) %}<a href="{{ url_for('activite', periode=cle, date=jour) }}" {% if cle == genre %}aria-current="page"{% endif %}>{{ texte }}</a>{% endfor %}</nav>
+    <form><input type="hidden" name="periode" value="{{ genre }}"><label>Aller au<input type="date" name="date" value="{{ jour }}" max="{{ aujourd_hui }}" onchange="if (this.value) this.form.submit()"></label></form>
+    <span><a href="{{ url_for('activite', periode=genre, date=avant) }}">Précédent</a>{% if apres %} <a href="{{ url_for('activite', periode=genre, date=apres) }}">Suivant</a>{% endif %}</span>
+  </div>
+  <h2 class="grand">{% if total.creees %}{{ pluriel(total.creees, 'commande') }} de {{ pluriel(total.clients, 'client') }} {{ nom }}{% else %}Aucune commande créée {{ nom }}{% endif %}</h2>
+  <ul class="chiffres">
+    <li><b>{{ total.creees }}</b> Créées</li><li><b>{{ total.expediees }}</b> Expédiées</li><li><b>{{ total.livrees }}</b> Livrées</li><li><b>{{ total.demandes }}</b> Demandes à l’équipe</li>
+  </ul>
+  {% if genre == 'jour' %}
+  {% if commandes %}<h2>Commandes créées ce jour-là</h2>{{ tableau(commandes) }}{% endif %}
+  {% else %}
+  <div class="deux graphiques">{{ barres('Commandes créées', 'creees') }}{{ barres('Commandes livrées', 'livrees') }}</div>
+  {% endif %}
+  {% if clients %}
+  <h2>Par client</h2>
+  <div class="defile"><table class="nombres">
+  <thead><tr><th>Client</th><th>Commandes</th><th>En préparation</th><th>En cours de livraison</th><th>Livrées</th></tr></thead>
+  <tbody>{% for c in clients %}<tr><td>{% if c.id %}<a href="{{ url_for('fiche_client', identifiant=c.id) }}">{{ c.nom }}</a>{% else %}{{ c.nom }}{% endif %}</td><td>{{ c.commandes }}</td><td>{{ c.preparation }}</td><td>{{ c.route }}</td><td>{{ c.livrees }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if details %}
+  <h2>{{ 'Jour par jour' if genre == 'mois' else 'Mois par mois' }}</h2>
+  <div class="defile"><table class="nombres">
+  <thead><tr><th>{{ 'Jour' if genre == 'mois' else 'Mois' }}</th><th>Commandes créées</th><th>Clients</th><th>Expédiées</th><th>Livrées</th><th>Demandes</th></tr></thead>
+  <tbody>{% for d in details if d.creees or d.expediees or d.livrees or d.demandes %}<tr><td><a href="{{ url_for('activite', periode='jour' if genre == 'mois' else 'mois', date=d.jour) }}">{{ d.nom }}</a></td><td>{{ d.creees }}</td><td>{{ d.clients }}</td><td>{{ d.expediees }}</td><td>{{ d.livrees }}</td><td>{{ d.demandes }}</td></tr>{% else %}<tr><td colspan="6">Aucune activité pendant cette période.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% if sans_date %}<p class="note">{{ pluriel(sans_date, 'ancienne') }} commande{{ 's' if sans_date > 1 }} sans date de création {{ 'ne sont pas comptées' if sans_date > 1 else 'n’est pas comptée' }} dans les créations.</p>{% endif %}
+</section>
+{% endblock %}

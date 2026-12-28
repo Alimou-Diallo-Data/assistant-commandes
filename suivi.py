@@ -1,26 +1,32 @@
-"""Lit les décisions des employés (1 ou 0) et prévient les clients."""
+"""Suit les demandes : décisions par courriel, relais entre employés, réponse au client."""
 
 import html
 import imaplib
 import os
 import re
+import sqlite3
 import threading
+from datetime import datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage
 from email.utils import parseaddr
 
+import base
 from alertes import (
     VARIABLES_COURRIEL,
+    choisir_employe,
+    confier,
     courriel_actif,
     envoyer_courriel,
-    lire_demandes,
-    modifier_demande,
     rediger_lettre,
 )
 from coffre import lire_secret
 
 DECISIONS = {"1": "approuvée", "0": "refusée"}
 SECONDES_ENTRE_LECTURES = 20
+# L'employé chargé de la demande est aussi le client.
+JUGE_ET_PARTIE = "(courriel != '' AND lower(courriel) = lower(courriel_client))"
+DELAI_RELAIS = timedelta(minutes=int(os.getenv("DELAI_RELAIS_MINUTES", "15")))
 
 
 def extraire_choix(message: EmailMessage) -> str | None:
@@ -58,52 +64,98 @@ def lire_reponses(boite: imaplib.IMAP4, demande: dict) -> list[str | None]:
     return choix
 
 
-def enregistrer_decision(demande: dict, choix: list[str | None]) -> str | None:
+def decider(demande: dict, choix: str, par: str) -> bool:
+    """La première décision est définitive, qu'elle vienne du site ou d'un courriel."""
+    return base.modifier_demande(
+        demande["id"], si="etat = 'en attente'", etat=DECISIONS[choix], client_informe=0,
+        decidee_par=par,
+    )
+
+
+def traiter_reponses(demande: dict, reponses: list[str | None]) -> str | None:
     numero = demande["numero"]
-    if decision := next((c for c in choix if c), None):
-        etat = DECISIONS[decision]
-        modifier_demande(numero, etat=etat, client_informe=False)
-        return f"Demande {numero} ({demande['type']}) {etat} par {demande['employe']}."
-    if choix and not demande.get("relance"):
+    if choix := next((r for r in reponses if r), None):
+        if decider(demande, choix, demande["employe"]):
+            return f"Demande {numero} {DECISIONS[choix]} par {demande['employe']}."
+    elif reponses and base.modifier_demande(demande["id"], si="relance = 0", relance=1):
         envoyer_courriel(
             demande["courriel"],
             f"Re: Demande {numero} à traiter [{demande['jeton']}]",
             "Réponse non comprise. Répondez seulement 1 pour approuver ou 0 pour refuser.",
         )
-        modifier_demande(numero, relance=True)
         return f"Demande {numero} : réponse non comprise, l'employé est relancé."
     return None
 
 
-def informer_client(demande: dict) -> str | None:
-    if demande["courriel_client"]:
-        envoyer_courriel(
-            demande["courriel_client"],
-            f"Votre demande {demande['numero']} est {demande['etat']}",
-            rediger_lettre(
-                demande,
-                f"Votre demande {demande['numero']} ({demande['type']}, commande "
-                f"{demande['commande']}) a été {demande['etat']}.",
-            ),
-        )
-    modifier_demande(demande["numero"], client_informe=True)
-    return f"Client informé : {demande['numero']}." if demande["courriel_client"] else None
+def lire_decisions() -> list[str | None]:
+    en_attente = base.lire_demandes(f"etat = 'en attente' AND jeton != '' AND NOT {JUGE_ET_PARTIE}")
+    if not en_attente:
+        return []
+    adresse, mot_de_passe = (lire_secret(nom) for nom in VARIABLES_COURRIEL)
+    serveur = os.getenv("COURRIEL_SERVEUR_IMAP", "imap.gmail.com")
+    with imaplib.IMAP4_SSL(serveur, timeout=30) as boite:
+        boite.login(adresse, "".join(mot_de_passe.split()))
+        boite.select("INBOX", readonly=True)
+        return [traiter_reponses(d, lire_reponses(boite, d)) for d in en_attente]
 
 
-def verifier_reponses() -> list[str]:
+def relayer(maintenant: datetime) -> list[str]:
+    """Passe à un autre employé les demandes restées sans décision."""
+    limite = f"{maintenant - DELAI_RELAIS:%Y-%m-%d %H:%M}"
     nouvelles = []
-    if en_attente := [d for d in lire_demandes() if d.get("etat") == "en attente"]:
-        adresse, mot_de_passe = (lire_secret(nom) for nom in VARIABLES_COURRIEL)
-        serveur = os.getenv("COURRIEL_SERVEUR_IMAP", "imap.gmail.com")
-        with imaplib.IMAP4_SSL(serveur, timeout=30) as boite:
-            boite.login(adresse, "".join(mot_de_passe.split()))
-            boite.select("INBOX", readonly=True)
-            for demande in en_attente:
-                nouvelles.append(enregistrer_decision(demande, lire_reponses(boite, demande)))
-    # Une décision dont l'envoi au client a échoué est renvoyée au passage suivant.
-    for demande in lire_demandes():
-        if demande.get("etat") in DECISIONS.values() and not demande["client_informe"]:
-            nouvelles.append(informer_client(demande))
+    for demande in base.lire_demandes(
+        f"(etat = 'en attente' AND (confiee_le <= ? OR {JUGE_ET_PARTIE})) "
+        "OR (employe = '' AND etat IN ('en attente', 'transférée'))", limite
+    ):
+        sauf = f"{demande['contactes']},{demande['courriel_client']}"
+        employe = choisir_employe(maintenant, sauf)
+        if employe is None:
+            continue
+        suite = confier(demande, employe, maintenant)
+        if suite["jeton"] == demande["jeton"]:
+            continue  # décidée entre-temps
+        nouvelles.append(f"Demande {demande['numero']} confiée à {employe['nom']}.")
+        conflit = demande["courriel"].lower() == demande["courriel_client"].lower()
+        if demande["courriel"] and courriel_actif() and not conflit:
+            envoyer_courriel(
+                demande["courriel"], f"Demande {demande['numero']} reprise",
+                f"Bonjour {demande['employe']},\n\nSans réponse de votre part, la demande "
+                f"{demande['numero']} a été confiée à {employe['nom']}. "
+                "Vous n'avez plus rien à faire.",
+            )
+    return nouvelles
+
+
+def informer_clients() -> list[str]:
+    """Un envoi qui échoue est retenté au passage suivant."""
+    nouvelles = []
+    for demande in base.lire_demandes("etat IN ('approuvée', 'refusée') AND client_informe = 0"):
+        if not demande["courriel_client"]:
+            base.modifier_demande(demande["id"], client_informe=1)
+        # Réservé avant l'envoi : deux programmes ouverts n'écrivent pas deux fois au client.
+        elif base.modifier_demande(demande["id"], si="client_informe = 0", client_informe=1):
+            try:
+                envoyer_courriel(
+                    demande["courriel_client"],
+                    f"Votre demande {demande['numero']} est {demande['etat']}",
+                    rediger_lettre(
+                        demande,
+                        f"Votre demande {demande['numero']} ({demande['type']}, commande "
+                        f"{demande['commande']}) a été {demande['etat']}.",
+                    ),
+                )
+            except OSError:
+                base.modifier_demande(demande["id"], client_informe=0)
+                raise
+            nouvelles.append(f"Client informé : {demande['numero']}.")
+    return nouvelles
+
+
+def faire_le_suivi(maintenant: datetime | None = None) -> list[str]:
+    nouvelles = lire_decisions() if courriel_actif() else []
+    nouvelles += relayer(maintenant or datetime.now())
+    if courriel_actif():
+        nouvelles += informer_clients()
     return [n for n in nouvelles if n]
 
 
@@ -111,21 +163,18 @@ def surveiller(arret: threading.Event) -> None:
     en_panne = False
     while True:
         try:
-            for nouvelle in verifier_reponses():
+            for nouvelle in faire_le_suivi():
                 print(f"\n[Suivi] {nouvelle}")
             en_panne = False
-        except (OSError, imaplib.IMAP4.error) as erreur:
+        except (OSError, imaplib.IMAP4.error, sqlite3.Error) as erreur:
             if not en_panne:
-                print(f"\n[Suivi] Lecture des réponses impossible, nouvel essai : {erreur}")
+                print(f"\n[Suivi] Suivi interrompu, nouvel essai : {erreur}")
             en_panne = True
         if arret.wait(SECONDES_ENTRE_LECTURES):
             return
 
 
-def demarrer() -> threading.Event | None:
-    """Surveille les réponses en arrière-plan si l'envoi des courriels est activé."""
-    if not courriel_actif():
-        return None
+def demarrer() -> threading.Event:
     arret = threading.Event()
     threading.Thread(target=surveiller, args=(arret,), daemon=True).start()
     return arret

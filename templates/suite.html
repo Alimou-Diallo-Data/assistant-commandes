@@ -1,0 +1,3 @@
+{% import "macros.html" as m %}
+{% if conversation.messages and conversation.messages[-1][0] == 'assistant' %}<p class="bulle assistant">{{ conversation.messages[-1][1] }}</p>{% endif %}
+{% include "besoin.html" %}

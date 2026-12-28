@@ -1,0 +1,9 @@
+<div data-version="{{ c.position }} {{ c.position_le }}">
+{% if c.statut == 'expédiée' and c.position %}
+<p>{% if c.position|est_gps %}Position du colis relevée{% else %}Le colis est à <strong>{{ c.position }}</strong>, position notée{% endif %} {{ c.position_le|moment }}.</p>
+<iframe src="{{ c.position|carte }}" title="Position de {{ c.numero }} sur Google Maps" loading="lazy"></iframe>
+<a href="{{ c|itineraire }}" target="_blank" rel="noopener noreferrer">{{ 'Voir le trajet jusqu’à l’adresse de livraison' if c.adresse else 'Ouvrir dans Google Maps' }}</a>
+{% elif c.statut == 'expédiée' %}
+<p>La carte apparaîtra ici dès que le livreur aura indiqué où se trouve le colis.</p>
+{% endif %}
+</div>

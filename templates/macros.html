@@ -1,0 +1,3 @@
+{% macro jeton(valeur) %}<input type="hidden" name="formulaire" value="{{ valeur }}">{% endmacro %}
+{% macro verification(c) %}{% if c.verifiee %}<span class="oui">vérifiée par Postes Canada</span>{% else %}<span class="non">à vérifier</span>{% endif %}{% endmacro %}
+{% macro etat(valeur) %}<span class="etat {{ {'approuvée': 'oui', 'refusée': 'non'}.get(valeur, '') }}">{{ {'en attente': 'En cours d’étude', 'approuvée': 'Approuvée', 'refusée': 'Refusée', 'transférée': 'Entre les mains de l’équipe'}[valeur] }}</span>{% endmacro %}

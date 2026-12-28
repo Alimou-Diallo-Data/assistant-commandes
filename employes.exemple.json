@@ -1,5 +1,0 @@
-[
-  {"nom": "Awa Tremblay", "courriel": "awa@example.com", "telephone": "+15145550101", "sujet_ntfy": "", "disponible": true},
-  {"nom": "Marc Gagnon", "courriel": "marc@example.com", "telephone": "+15145550102", "sujet_ntfy": "", "disponible": true, "jours": ["lundi", "mardi", "mercredi", "jeudi", "vendredi"], "debut": "09:00", "fin": "17:00"},
-  {"nom": "Lina Roy", "courriel": "lina@example.com", "telephone": "+15145550103", "sujet_ntfy": "", "disponible": false}
-]

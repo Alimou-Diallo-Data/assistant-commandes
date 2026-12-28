@@ -1,0 +1,30 @@
+{% extends "personnel.html" %}
+{% from "adresse.html" import champs %}
+{% block titre %}Clients{% endblock %}
+{% block contenu %}
+<h1>Clients et commandes</h1>
+<div class="deux">
+<ul class="fiches">
+{% for c in clients %}
+<li>
+  <span><strong><a href="{{ url_for('fiche_client', identifiant=c.id) }}">{{ c.nom }}</a></strong><small>{{ c.courriel }}</small>
+  {% for o in c.commandes %}<span class="commande"><b>{{ o.numero }}</b> {{ o.statut }}{% if o.en_retard %}, <strong class="non">en retard</strong>{% endif %}{% if o.date_estimee %}, prévue le {{ o.date_estimee|date_lisible }}{% endif %}</span>{% endfor %}</span>
+  <form method="post" action="{{ url_for('supprimer_client', identifiant=c.id) }}" data-nom="{{ c.nom }}" onsubmit="return confirm('Supprimer ' + this.dataset.nom + ' ?')">{{ m.jeton(formulaire) }}<button class="discret">Supprimer</button></form>
+</li>
+{% else %}<li>Créez une commande pour ajouter un premier client.</li>{% endfor %}
+</ul>
+<form method="post" class="ajout">
+  <h2>Nouvelle commande</h2>
+  <small>Le numéro est créé automatiquement et envoyé au client.</small>
+  {{ m.jeton(formulaire) }}<input type="hidden" name="confirme" value="{{ saisie.courriel }}"><input type="hidden" name="envoi" value="{{ envoi }}">
+  <label>Nom du client<input name="nom" value="{{ saisie.nom }}" required></label>
+  <label>Courriel<input name="courriel" type="email" value="{{ saisie.courriel }}" required></label>
+  <div class="paire"><label>Statut<select name="statut">{% for s in statuts %}<option {{ 'selected' if s == saisie.statut }}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Livraison prévue<input name="date_estimee" type="date" min="{{ date_min }}" max="{{ date_max }}" value="{{ saisie.date_estimee }}"></label></div>
+  <label>Contenu<input name="contenu" value="{{ saisie.contenu }}" maxlength="300"></label>
+  <details {{ 'open' if saisie.adresse }}><summary>Adresse de livraison</summary><div class="adresse">{{ champs(saisie, provinces, suggestions, false) }}</div></details>
+  <small>Pour modifier une commande, ouvrez la fiche du client.</small>
+  <button>Créer la commande</button>
+</form>
+</div>
+{% endblock %}

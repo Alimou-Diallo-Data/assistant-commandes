@@ -1,0 +1,7 @@
+{% macro historique(commande) %}
+{% if commande.evenements %}
+<details class="historique"><summary>Historique de {{ commande.numero }}</summary>
+<ol>{% for e in commande.evenements %}<li><time>{{ e.date|moment }}</time><span>{{ e.statut|capitalize }}{% if e.date_estimee %}, livraison prévue le {{ e.date_estimee|date_lisible }}{% endif %}</span></li>{% endfor %}</ol>
+</details>
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block titre %}Accès du responsable{% endblock %}
+{% block page %}acces{% endblock %}
+{% block menu %}<a href="{{ url_for('connexion_personnel') }}">Accès employés</a>{% endblock %}
+{% block contenu %}
+<h1>Accès du responsable</h1>
+{% if configure %}
+<form method="post">
+  {{ m.jeton(formulaire) }}
+  <label>Mot de passe du responsable<input name="mot_de_passe" type="password" autocomplete="current-password" required autofocus></label>
+  <button>Se connecter</button>
+</form>
+<p class="autre">Le responsable gère l’équipe, les clients et les commandes. Les employés décident des demandes.</p>
+{% else %}
+<p>Aucun mot de passe n’est encore choisi. Ouvrez configurer.bat, tapez 4, puis actualisez cette page.</p>
+{% endif %}
+{% endblock %}

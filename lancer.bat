@@ -7,6 +7,6 @@ if not exist ".venv-mcp\Scripts\python.exe" (
   pause
   exit /b 1
 )
-.venv-mcp\Scripts\python.exe -c "import mcp, keyring" 2>nul || .venv-mcp\Scripts\python.exe -m pip install -q -r requirements-mcp.txt
-.venv-mcp\Scripts\python.exe -B main.py --mode agent-mcp
+.venv-mcp\Scripts\python.exe -c "import mcp, keyring, flask" 2>nul || .venv-mcp\Scripts\python.exe -m pip install -q -r requirements-mcp.txt
+.venv-mcp\Scripts\python.exe -B web.py
 pause

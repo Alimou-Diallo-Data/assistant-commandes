@@ -1,0 +1,27 @@
+{% extends "personnel.html" %}
+{% block titre %}Équipe{% endblock %}
+{% block contenu %}
+{% set presents = employes|selectattr('disponible')|list|length %}
+<h1>{% if not employes %}Qui fait partie de l’équipe ?{% elif presents == 0 %}Personne n’est disponible{% elif presents == 1 %}Une personne est disponible{% else %}{{ presents }} personnes sont disponibles{% endif %}</h1>
+<div class="deux">
+<ul class="fiches">
+{% for e in employes %}
+<li>
+  <form method="post" action="{{ url_for('changer_employe', identifiant=e.id, action='disponibilite') }}">{{ m.jeton(formulaire) }}<button class="interrupteur" role="switch" aria-checked="{{ 'true' if e.disponible else 'false' }}" aria-label="{{ e.nom }} reçoit des demandes"></button></form>
+  <span><strong>{{ e.nom }}</strong><small>{{ e.courriel }}</small><small>{% if not e.mot_de_passe %}Pas encore d’accès au site{% elif e.code_expire %}Code à utiliser avant {{ e.code_expire|moment }}{% else %}Accès actif{% endif %}</small>{% if (e.debut, e.fin) != ('00:00', '24:00') %}<small>De {{ e.debut }} à {{ e.fin }}{% if e.jours %}, {{ e.jours|replace(',', ', ') }}{% endif %}</small>{% endif %}</span>
+  <form method="post" action="{{ url_for('changer_employe', identifiant=e.id, action='acces') }}">{{ m.jeton(formulaire) }}<button class="discret">{{ 'Réinitialiser l’accès' if e.mot_de_passe else 'Donner un accès' }}</button></form>
+  <form method="post" action="{{ url_for('changer_employe', identifiant=e.id, action='supprimer') }}" data-nom="{{ e.nom }}" onsubmit="return confirm('Retirer ' + this.dataset.nom + ' de l’équipe ?')">{{ m.jeton(formulaire) }}<button class="discret">Retirer</button></form>
+</li>
+{% else %}<li>Ajoutez une première personne pour que les demandes lui soient envoyées.</li>{% endfor %}
+</ul>
+<form method="post" class="ajout">
+  <h2>Ajouter une personne</h2>
+  {{ m.jeton(formulaire) }}<input type="hidden" name="confirme" value="{{ saisie.courriel }}">
+  <label>Nom<input name="nom" value="{{ saisie.nom }}" required></label>
+  <label>Courriel<input name="courriel" type="email" value="{{ saisie.courriel }}" required></label>
+  <div class="paire"><label>Commence à<input name="debut" type="time" value="{{ saisie.debut }}"></label><label>Termine à<input name="fin" type="time" value="{{ saisie.fin }}"></label></div>
+  <small>Sans heures, la personne peut recevoir des demandes à tout moment.</small>
+  <button>Ajouter</button>
+</form>
+</div>
+{% endblock %}

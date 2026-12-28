@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titre %}{% endblock %} | {{ service }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% block page %}{% endblock %}">
+{% import "dessins.html" as dessins %}
+<header>
+  <a class="marque" href="{{ url_for('accueil') }}">{{ dessins.boite() }}{{ service }}</a>
+  <nav>{% block menu %}<a href="{{ url_for('demandes') }}">Accès employés</a>{% endblock %}</nav>
+</header>
+<main>
+  {% for avis in get_flashed_messages() %}<p class="avis" role="status">{{ avis }}</p>{% endfor %}
+  {% block contenu %}{% endblock %}
+</main>
+</body>
+</html>

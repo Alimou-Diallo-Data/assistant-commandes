@@ -7,14 +7,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp.client.stdio import get_default_environment, stdio_client
+
+import base
 
 SERVEUR = Path(__file__).with_name("serveur_mcp.py")
 
 
 @asynccontextmanager
 async def ouvrir_session() -> AsyncIterator[ClientSession]:
-    parametres = StdioServerParameters(command=sys.executable, args=["-B", str(SERVEUR)])
+    parametres = StdioServerParameters(
+        command=sys.executable, args=["-B", str(SERVEUR)],
+        env=get_default_environment() | {"ASSISTANT_BASE": str(base.FICHIER_BASE)},
+    )
     async with (
         stdio_client(parametres) as (lecture, ecriture),
         ClientSession(lecture, ecriture) as session,

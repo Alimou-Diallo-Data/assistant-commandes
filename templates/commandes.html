@@ -1,0 +1,8 @@
+{% extends "personnel.html" %}
+{% from "tableau_commandes.html" import tableau %}
+{% block titre %}Commandes{% endblock %}
+{% block contenu %}
+<h1>Commandes</h1>
+<nav class="onglets" aria-label="État des commandes">{% for e in etats %}<a href="{{ url_for('commandes', etat=e.cle) }}" {% if e.cle == etat %}aria-current="page"{% endif %}>{{ e.nom }} <b>{{ e.total }}</b></a>{% endfor %}</nav>
+{% if commandes %}{{ tableau(commandes) }}{% else %}<p>Aucune commande dans cet état.</p>{% endif %}
+{% endblock %}

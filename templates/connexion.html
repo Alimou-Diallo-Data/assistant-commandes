@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block titre %}Accès employés{% endblock %}
+{% block page %}acces{% endblock %}
+{% block menu %}<a href="{{ url_for('accueil') }}">Suivre un colis</a>{% endblock %}
+{% block contenu %}
+<h1>Accès employés</h1>
+<form method="post">
+  {{ m.jeton(formulaire) }}
+  <label>Courriel<input name="courriel" type="email" autocomplete="username" required autofocus></label>
+  <label>Mot de passe ou code reçu<input name="mot_de_passe" type="password" autocomplete="current-password" required></label>
+  <button>Se connecter</button>
+</form>
+<p class="autre">Pas encore de code ? Demandez-le à votre responsable.<br><a href="{{ url_for('connexion_responsable') }}">Accès du responsable</a></p>
+{% endblock %}

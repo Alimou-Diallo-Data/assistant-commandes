@@ -6,67 +6,51 @@ import os
 import re
 import secrets
 import smtplib
-import threading
 import unicodedata
 from datetime import datetime
 from email.message import EmailMessage
-from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import base
 from coffre import lire_secret
-from registres import lire_liste
 
-FICHIER_EMPLOYES = Path(__file__).with_name("employes.json")
-FICHIER_EXEMPLE = Path(__file__).with_name("employes.exemple.json")
-FICHIER_DEMANDES = Path(__file__).with_name("demandes.jsonl")
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 VARIABLES_TWILIO = ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_NUMERO")
 VARIABLES_COURRIEL = ("COURRIEL_EXPEDITEUR", "COURRIEL_MOT_DE_PASSE")
 LONGUEUR_TEXTO = 136
 # Demandes que l'employé tranche en répondant 1 ou 0 à son courriel.
 DEMANDES_A_DECIDER = {"remboursement": "rembours", "annulation": "annul", "retour": "retour"}
-VERROU = threading.RLock()
 
 
-def lire_demandes() -> list[dict]:
-    if not FICHIER_DEMANDES.exists():
-        return []
-    lignes = FICHIER_DEMANDES.read_text(encoding="utf-8").splitlines()
-    return [json.loads(ligne) for ligne in lignes]
-
-
-def modifier_demande(numero: str, **champs) -> None:
-    with VERROU:
-        demandes = [d | champs if d["numero"] == numero else d for d in lire_demandes()]
-        copie = FICHIER_DEMANDES.with_suffix(".tmp")
-        lignes = (json.dumps(d, ensure_ascii=False) + "\n" for d in demandes)
-        copie.write_text("".join(lignes), encoding="utf-8")
-        copie.replace(FICHIER_DEMANDES)
-
-
-def trouver_type(texte: str) -> str | None:
-    return next((nom for nom, mot in DEMANDES_A_DECIDER.items() if mot in texte.lower()), None)
+def trouver_type(texte: str) -> str:
+    return next((nom for nom, mot in DEMANDES_A_DECIDER.items() if mot in texte.lower()), "")
 
 
 def est_disponible(employe: dict, maintenant: datetime) -> bool:
-    """Sans horaire indiqué, seule la case « disponible » compte."""
-    return (
+    """Sans jours indiqués, l'employé travaille tous les jours."""
+    return bool(
         employe["disponible"]
-        and JOURS[maintenant.weekday()] in employe.get("jours", JOURS)
-        and employe.get("debut", "00:00") <= f"{maintenant:%H:%M}" < employe.get("fin", "24:00")
+        and JOURS[maintenant.weekday()] in (employe["jours"] or ",".join(JOURS)).split(",")
+        and employe["debut"] <= f"{maintenant:%H:%M}" < employe["fin"]
     )
 
 
-def choisir_employe(
-    employes: list[dict], demandes: list[dict], maintenant: datetime
-) -> dict | None:
-    """Parmi les disponibles, prend celui qui a reçu le moins de demandes aujourd'hui."""
-    aujourdhui = f"{maintenant:%Y-%m-%d}"
-    recues = [d["courriel"] for d in demandes if d["date"].startswith(aujourdhui)]
-    disponibles = [e for e in employes if est_disponible(e, maintenant)]
-    return min(disponibles, key=lambda e: recues.count(e["courriel"]), default=None)
+def choisir_employe(maintenant: datetime, sauf: str = "") -> dict | None:
+    """Parmi les disponibles, prend celui qui a reçu le moins de demandes aujourd'hui.
+
+    « sauf » : adresses à écarter, dont celle du client. Personne ne juge sa propre demande.
+    """
+    employes = base.lire(
+        "SELECT *, (SELECT COUNT(*) FROM demandes WHERE demandes.courriel = employes.courriel "
+        "AND date LIKE ?) AS recues FROM employes ORDER BY recues, id", f"{maintenant:%Y-%m-%d}%"
+    )
+    ecartes = sauf.lower().split(",")
+    return next((
+        e for e in employes
+        if est_disponible(e, maintenant) and e["courriel"].lower() not in ecartes
+    ), None)
 
 
 def rediger_alerte(numero: str, motif: str) -> str:
@@ -90,7 +74,7 @@ def envoyer_texto(telephone: str, texte: str) -> None:
 
 
 def courriel_actif() -> bool:
-    return FICHIER_EMPLOYES.exists() and all(lire_secret(nom) for nom in VARIABLES_COURRIEL)
+    return all(lire_secret(nom) for nom in VARIABLES_COURRIEL)
 
 
 def envoyer_courriel(
@@ -120,7 +104,7 @@ def ecrire_a_l_employe(demande: dict) -> None:
     if demande["type"]:
         lignes += [
             f"Type : {demande['type']}",
-            "Pour décider, répondez à ce courriel avec un seul chiffre :",
+            "Pour décider, utilisez l'espace employé ou répondez à ce courriel avec un chiffre :",
             "1 = approuver",
             "0 = refuser",
             "Si le client est enregistré, il sera prévenu automatiquement.",
@@ -174,13 +158,13 @@ def prevenir(demande: dict, employe: dict) -> str:
         if courriel_actif():
             ecrire_a_l_employe(demande)
             return "courriel envoyé"
-        if FICHIER_EMPLOYES.exists():
-            if employe.get("telephone") and all(lire_secret(nom) for nom in VARIABLES_TWILIO):
-                envoyer_texto(employe["telephone"], demande["texte"])
-                return "texto accepté par Twilio"
-            if employe.get("sujet_ntfy"):
-                envoyer_notification(employe["sujet_ntfy"], demande["texte"])
-                return "notification envoyée"
+        texte = rediger_alerte(demande["numero"], demande["motif"])
+        if employe["telephone"] and all(lire_secret(nom) for nom in VARIABLES_TWILIO):
+            envoyer_texto(employe["telephone"], texte)
+            return "texto accepté par Twilio"
+        if employe["sujet_ntfy"]:
+            envoyer_notification(employe["sujet_ntfy"], texte)
+            return "notification envoyée"
     except HTTPError as erreur:
         with erreur:
             try:
@@ -195,33 +179,44 @@ def prevenir(demande: dict, employe: dict) -> str:
     return "simulation, rien n'a été envoyé"
 
 
+def confier(demande: dict, employe: dict, maintenant: datetime) -> dict:
+    """Confie la demande à un employé et le prévient. L'ancien code cesse d'être valable."""
+    contactes = [c for c in (demande["contactes"], employe["courriel"]) if c]
+    champs = {
+        "employe": employe["nom"], "courriel": employe["courriel"],
+        # Prouve qu'une réponse vient bien de la personne qui a reçu la demande.
+        "jeton": secrets.token_hex(6),
+        "contactes": ",".join(contactes), "confiee_le": f"{maintenant:%Y-%m-%d %H:%M}",
+        "etat": "en attente" if demande["type"] else "transférée", "relance": 0,
+    }
+    if not base.modifier_demande(
+        demande["id"], si="etat IN ('en attente', 'transférée')", **champs
+    ):
+        return demande
+    demande = demande | champs
+    demande["alerte"] = prevenir(demande, employe)
+    base.modifier_demande(demande["id"], alerte=demande["alerte"])
+    return demande
+
+
 def signaler_demande(
     motif: str, message: str, client: dict | None = None, maintenant: datetime | None = None
 ) -> dict:
     maintenant = maintenant or datetime.now()
-    fichier = FICHIER_EMPLOYES if FICHIER_EMPLOYES.exists() else FICHIER_EXEMPLE
-    employes = lire_liste(fichier)
     client = client or {}
-    with VERROU:
-        demandes = lire_demandes()
-        employe = choisir_employe(employes, demandes, maintenant)
-        numero = f"D{len(demandes) + 1:04}"
-        demande = {
-            "numero": numero, "date": f"{maintenant:%Y-%m-%d %H:%M}",
-            "type": trouver_type(f"{motif} {message}"), "motif": motif, "message": message,
-            "texte": rediger_alerte(numero, motif), "client": client.get("nom", ""),
-            "courriel_client": client.get("courriel", ""), "commande": client.get("commande", ""),
-            "employe": employe["nom"] if employe else None,
-            "courriel": employe["courriel"] if employe else None,
-            # Prouve qu'une réponse vient bien de la personne qui a reçu la demande.
-            "jeton": secrets.token_hex(6),
-        }
-        demande["alerte"] = (
-            prevenir(demande, employe) if employe else "personne n'est disponible"
-        )
-        attend = demande["type"] and demande["alerte"] == "courriel envoyé"
-        demande["etat"] = "en attente" if attend else "transférée"
-        demande["client_prevenu"] = accuser_reception(demande)
-        with FICHIER_DEMANDES.open("a", encoding="utf-8") as journal:
-            journal.write(json.dumps(demande, ensure_ascii=False) + "\n")
+    # Enregistrée avant tout envoi : une panne ne peut pas la faire disparaître.
+    identifiant = base.ajouter(
+        "demandes", date=f"{maintenant:%Y-%m-%d %H:%M}",
+        type=trouver_type(f"{motif} {message}"), motif=motif, message=message,
+        client=client.get("nom", ""), courriel_client=client.get("courriel", ""),
+        commande=client.get("commande", ""), alerte="personne n'est disponible",
+        confiee_le=f"{maintenant:%Y-%m-%d %H:%M}",
+    )
+    [demande] = base.lire_demandes("id = ?", identifiant)
+    if employe := choisir_employe(maintenant, sauf=demande["courriel_client"]):
+        demande = confier(demande, employe, maintenant)
+    elif demande["type"]:
+        base.modifier_demande(identifiant, etat="en attente")
+        demande["etat"] = "en attente"
+    demande["client_prevenu"] = accuser_reception(demande)
     return demande

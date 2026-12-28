@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block titre %}Choisir un mot de passe{% endblock %}
+{% block page %}acces{% endblock %}
+{% block menu %}<form method="post" action="{{ url_for('quitter') }}">{{ m.jeton(formulaire) }}<button class="discret">Se déconnecter</button></form>{% endblock %}
+{% block contenu %}
+<h1>Choisissez votre mot de passe</h1>
+<form method="post">
+  {{ m.jeton(formulaire) }}
+  <label>Nouveau mot de passe, au moins {{ longueur }} caractères<input name="nouveau" type="password" minlength="{{ longueur }}" autocomplete="new-password" required autofocus></label>
+  <label>Le même, encore une fois<input name="confirmation" type="password" autocomplete="new-password" required></label>
+  <button>Enregistrer</button>
+</form>
+{% endblock %}

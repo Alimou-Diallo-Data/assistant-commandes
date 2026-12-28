@@ -3,7 +3,7 @@ from typing import TypedDict
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from main import charger_commandes
+from base import charger_commandes
 
 serveur = FastMCP("Suivi des commandes", log_level="WARNING")
 

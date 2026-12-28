@@ -1,0 +1,63 @@
+{% import "macros.html" as m %}
+<section class="discussion" aria-label="Discussion">
+  <div class="messages" id="messages" aria-live="polite">
+    <p class="bulle assistant">Bonjour ! Une question sur votre colis, ou quelque chose qui ne va pas ? Écrivez-le ici.</p>
+    {% for auteur, texte in conversation.messages %}{% include "bulle.html" %}{% endfor %}
+    {% include "besoin.html" %}
+  </div>
+  <form method="post" action="{{ url_for('message') }}" id="envoi">
+    {{ m.jeton(formulaire) }}
+    <input name="message" aria-label="Votre message" maxlength="{{ longueur }}" placeholder="Votre message" autocomplete="off" required>
+    <button>Envoyer</button>
+  </form>
+  <p class="note">Un assistant automatique répond en premier. Un employé prend le relais au besoin.</p>
+</section>
+<script>
+const fil = document.getElementById("messages"), envoi = document.getElementById("envoi");
+const descendre = () => fil.scrollTo({ top: fil.scrollHeight, behavior: "smooth" });
+fil.scrollTop = fil.scrollHeight;
+
+function ajouter(classe, texte) {
+  const bulle = document.createElement("p");
+  bulle.className = "bulle nouvelle " + classe;
+  bulle.textContent = texte;
+  fil.append(bulle);
+  descendre();
+  return bulle;
+}
+
+envoi.addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  const donnees = new FormData(envoi), bouton = envoi.querySelector("button");
+  fil.querySelectorAll(".choix, .identite").forEach((element) => element.remove());
+  ajouter("client", envoi.message.value);
+  envoi.reset();
+  bouton.disabled = true;
+  const attente = ajouter("assistant attente", "Un instant");
+  const reponse = await fetch(envoi.action, { method: "POST", body: donnees, headers: { "X-Fragment": "1" } }).catch(() => null);
+  if (reponse?.redirected) return location.reload();
+  if (reponse?.ok) {
+    attente.insertAdjacentHTML("afterend", await reponse.text());
+    attente.nextElementSibling?.classList.add("nouvelle");
+    attente.remove();
+  } else {
+    attente.className = "bulle assistant";
+    attente.textContent = "Le message n’est pas parti. Rechargez la page, puis réessayez.";
+  }
+  bouton.disabled = false;
+  (fil.querySelector(".identite input:not([type=hidden])[value='']") ?? envoi.message).focus({ preventScroll: true });
+  descendre();
+  document.dispatchEvent(new Event("reponse"));
+});
+
+fil.addEventListener("click", ({ target }) => {
+  if (!target.dataset.message) return;
+  envoi.message.value = target.dataset.message;
+  envoi.requestSubmit();
+});
+fil.addEventListener("submit", ({ target }) => {
+  const bouton = target.querySelector("button");
+  bouton.disabled = true;
+  bouton.textContent = "Un instant…";
+});
+</script>

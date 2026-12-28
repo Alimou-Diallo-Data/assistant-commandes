@@ -7,6 +7,8 @@ __pycache__/
 commande.json
 .temp/
 journaux/
-employes.json
-clients.json
-demandes.*
+/employes.json
+/clients.json
+/demandes.*
+/assistant.db*
+.ruff_cache/
